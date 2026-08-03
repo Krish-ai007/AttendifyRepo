@@ -732,11 +732,12 @@ async def admin_stats(user: dict = Depends(require_role("admin"))):
 # ----------------------------------------------------------------------------
 # RTSP snapshot (ffmpeg) + Bulk enrolment + Low-attendance email alerts
 # ----------------------------------------------------------------------------
-def _grab_rtsp_frame(rtsp_url: str, timeout: int = 8) -> bytes:
+def _grab_rtsp_frame(rtsp_url: str, timeout: int = 5) -> bytes:
     """Blocking helper — pull a single JPEG frame from an RTSP URL via ffmpeg."""
     cmd = [
         "ffmpeg", "-hide_banner", "-loglevel", "error",
         "-rtsp_transport", "tcp",
+        "-stimeout", "3000000",  # 3s socket timeout (microseconds)
         "-y", "-i", rtsp_url,
         "-vframes", "1", "-q:v", "3",
         "-f", "image2", "pipe:1",
@@ -755,15 +756,13 @@ async def camera_snapshot(cam_id: str, user: dict = Depends(get_current_user)):
         raise HTTPException(status_code=404, detail="Camera not found")
     try:
         img = await asyncio.wait_for(
-            asyncio.to_thread(_grab_rtsp_frame, cam["rtsp_url"], 8),
-            timeout=10,
+            asyncio.to_thread(_grab_rtsp_frame, cam["rtsp_url"], 5),
+            timeout=6,
         )
-    except asyncio.TimeoutError:
-        raise HTTPException(status_code=504, detail="RTSP snapshot timed out")
-    except subprocess.TimeoutExpired:
-        raise HTTPException(status_code=504, detail="ffmpeg timed out")
+    except (asyncio.TimeoutError, subprocess.TimeoutExpired):
+        raise HTTPException(status_code=504, detail="RTSP stream unreachable (timeout)")
     except Exception as e:
-        raise HTTPException(status_code=502, detail=f"RTSP grab failed: {e}")
+        raise HTTPException(status_code=502, detail=f"RTSP grab failed: {str(e)[:200]}")
     return Response(content=img, media_type="image/jpeg")
 
 
