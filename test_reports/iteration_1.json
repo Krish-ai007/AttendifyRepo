@@ -1,0 +1,41 @@
+{
+  "summary": "First iteration end-to-end testing of Attendify by Pixelin. Backend: 16/16 pytest tests passed covering auth (admin/faculty/student), all CRUD (departments, divisions, subjects, faculty duplicate-email, students, face-enroll, cameras, timetable), full attendance flow (start->scan-results merging with highest confidence->verify->lock->locked 400 rejection->student /attendance/mine summary with 100% percent), and RBAC (student=>403, unauth=>401). Frontend: Landing, Login (admin demo-fill + submit), Admin sidebar navigation (all 7 tabs load without console errors), Admin department create UI works, Faculty flow (login->dashboard->select subject+division->start-session enabled->navigates to /faculty/scan/:id with all data-testids present), Student dashboard (renders overall attendance ring 100% + subject card + session history 'Present').",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "CORS", "issue": "backend/.env sets CORS_ORIGINS='*' while allow_credentials=True. Starlette allows this but real browsers will REJECT cookies with wildcard origin. Bearer-token fallback masks this in tests, but httpOnly cookie will not be usable cross-origin. Set CORS_ORIGINS to the explicit REACT_APP_BACKEND_URL origin."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "FacultyScan", "issue": "Uncaught runtime error overlay appears immediately on mount: 'The highest priority backend wasm has not yet been initialized. Make sure to await tf.ready() or await tf.setBackend() before calling other methods'. loadFaceModels() in useEffect rejects, and there is no .catch(); react-scripts dev-error-overlay covers the UI. Wrap loadFaceModels() call in try/catch (or attach .catch(console.warn)) and/or explicitly await tf.setBackend('cpu')/tf.ready() before loading models. Not blocking in production build, but hurts DX.", "selector": "FacultyScan.jsx line 39: useEffect(() => { loadFaceModels(); }, []);", "priority": "MEDIUM"},
+      {"component": "StudentDashboard", "issue": "6x 401 Failed to load resource console errors observed on student page load. Suggests an unauthenticated /api call fires before token is attached (likely /auth/me during hydration or a duplicate request). Non-blocking but should be silenced/handled.", "selector": "", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": ["/app/backend/tests/backend_test.py", "/app/test_reports/pytest/pytest_results.xml"],
+  "action_items": [
+    "Add try/catch (or .catch()) around loadFaceModels() invocation in FacultyScan.jsx to prevent dev-only uncaught runtime error overlay from covering scan UI. Consider `await tf.setBackend('cpu'); await tf.ready();` before net.loadFromUri() calls in /app/frontend/src/lib/faceapi.js.",
+    "Set CORS_ORIGINS to the exact frontend origin (not '*') so httpOnly cookies work in real browsers. Bearer fallback currently masks this.",
+    "Investigate 6 x 401 responses on Student dashboard load."
+  ],
+  "critical_code_review_comments": [
+    "server.py is 730 lines - acceptable for MVP but split into routers/modules is recommended.",
+    "startup() correctly reseeds admin password if changed (good). Faculty/Student demo passwords are NOT reseeded if admin regenerates them - only the DEMO department check gates the whole demo block. If admin manually deletes the demo users, they won't be recreated because the 'DEMO' department still exists.",
+    "delete_department/delete_division/delete_subject/delete_camera/delete_timetable do not cascade or check dependencies - stale references can remain (e.g., subjects pointing to deleted departments, timetable rows pointing to deleted subjects). Acceptable for MVP but flag.",
+    "attendance/verify: any student id in payload accepted (no membership check against division). A malicious/mistaken payload can mark non-existent or foreign-division students present.",
+    "enroll-face: writes files with a timestamp collision-prone filename (all N images use same '%Y%m%d%H%M%S' second) - okay because idx is appended.",
+    "set_auth_cookie uses secure=True + samesite='none' - fine for HTTPS preview; won't work over plain http.",
+    "No rate limiting / brute-force lockout on /auth/login (playbook mentions 5-fail lockout).",
+    "CORS_ORIGINS='*' with allow_credentials=True is contradictory."
+  ],
+  "updated_files": ["/app/backend/tests/backend_test.py (new)"],
+  "success_rate": {"backend": "100%", "frontend": "~95% (all critical flows verified; face-api runtime error overlay is dev-only and does not block core flows)"},
+  "test_credentials": "As per /app/memory/test_credentials.md - all 3 role logins verified.",
+  "seed_data_creation": "Backend tests create/delete TEST_-prefixed departments/divisions/subjects/faculty/students/cameras/timetable during runs. Cleanup is inline. UI test created one 'TESTUI-<ts>' department (not cleaned up).",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Backend regression suite: pytest /app/backend/tests/backend_test.py -v (16 tests, ~9s). Use REACT_APP_BACKEND_URL env or it reads from /app/frontend/.env. All logins Bearer-token based; cookies would fail cross-origin under current CORS='*'. Face detection is not exercised in tests (models require CDN + WASM backend). Frontend testids verified: login-email, login-password, login-submit, demo-fill-admin/faculty/student, dept-name/dept-code/dept-create, scan-subject/scan-division/scan-camera, start-session, scan-upload/scan-run, verify-save/verify-lock all present.",
+  "rca of the issue": "FacultyScan.jsx invokes loadFaceModels() inside a useEffect without a .catch(). @vladmandic/face-api relies on TensorFlow.js, which needs its WASM (or CPU) backend initialized via tf.setBackend()+tf.ready() before net.loadFromUri() calls. In the headless preview environment (and any browser where the WASM asset from the vladmandic CDN fails/blocks), the promise rejects with 'wasm not yet initialized', which becomes an unhandled promise rejection, which react-scripts turns into a full-screen error overlay in dev. Fix: either (a) call `await tf.setBackend('cpu'); await tf.ready();` at the top of loadFaceModels(), or (b) wrap the useEffect call as `loadFaceModels().catch(err => console.warn('face-api load failed', err));`."
+}
