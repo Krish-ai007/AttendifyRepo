@@ -24,8 +24,14 @@ export default function FaceEnrollDialog({ open, onOpenChange, student, onDone }
     setStatus("Loading models…");
     setModelReady(false);
     (async () => {
-      await loadFaceModels();
-      setModelReady(true);
+      try {
+        await loadFaceModels();
+        setModelReady(true);
+      } catch (err) {
+        console.warn("face-api models failed to load", err);
+        setStatus("Face model failed to load. Check your internet and retry.");
+        return;
+      }
       setStatus("Starting camera…");
       try {
         const stream = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480 } });

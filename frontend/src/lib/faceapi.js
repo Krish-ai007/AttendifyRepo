@@ -10,13 +10,27 @@ export async function loadFaceModels() {
   if (loaded) return faceapi;
   if (loadingPromise) return loadingPromise;
   loadingPromise = (async () => {
+    // Initialise TF backend (CPU is safest in browser environments where WASM
+    // assets from the CDN may be blocked). tf is bundled inside face-api.
+    try {
+      if (faceapi.tf) {
+        await faceapi.tf.setBackend("cpu");
+        await faceapi.tf.ready();
+      }
+    } catch (e) {
+      console.warn("face-api tf backend init failed", e);
+    }
     await faceapi.nets.tinyFaceDetector.loadFromUri(MODEL_URL);
     await faceapi.nets.faceLandmark68Net.loadFromUri(MODEL_URL);
     await faceapi.nets.faceRecognitionNet.loadFromUri(MODEL_URL);
     loaded = true;
     return faceapi;
   })();
-  return loadingPromise;
+  return loadingPromise.catch((err) => {
+    // reset so retry is possible
+    loadingPromise = null;
+    throw err;
+  });
 }
 
 /**

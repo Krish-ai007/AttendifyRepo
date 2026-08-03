@@ -36,7 +36,9 @@ export default function FacultyScan() {
 
   useEffect(() => { load(); }, [sessionId]);
 
-  useEffect(() => { loadFaceModels(); }, []);
+  useEffect(() => {
+    loadFaceModels().catch((err) => console.warn("face-api models failed to load", err));
+  }, []);
 
   const onFile = async (e) => {
     const f = e.target.files?.[0];
