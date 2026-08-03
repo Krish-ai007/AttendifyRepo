@@ -1,5 +1,5 @@
 import { Link, useNavigate, useLocation } from "react-router-dom";
-import { LogOut, LayoutDashboard, Building2, Users, GraduationCap, BookOpen, Camera, CalendarClock, ScanFace, ChevronRight } from "lucide-react";
+import { LogOut, LayoutDashboard, Building2, Users, GraduationCap, BookOpen, Camera, CalendarClock, ScanFace, ChevronRight, Upload } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
@@ -11,6 +11,7 @@ const adminLinks = [
   { to: "/admin/subjects", label: "Subjects", Icon: BookOpen },
   { to: "/admin/faculty", label: "Faculty", Icon: GraduationCap },
   { to: "/admin/students", label: "Students", Icon: Users },
+  { to: "/admin/bulk-import", label: "Bulk import", Icon: Upload },
   { to: "/admin/cameras", label: "Cameras", Icon: Camera },
   { to: "/admin/timetable", label: "Timetable", Icon: CalendarClock },
 ];

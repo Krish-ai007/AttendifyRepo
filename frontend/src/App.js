@@ -13,6 +13,7 @@ import AdminFaculty from "@/pages/AdminFaculty";
 import AdminStudents from "@/pages/AdminStudents";
 import AdminCameras from "@/pages/AdminCameras";
 import AdminTimetable from "@/pages/AdminTimetable";
+import AdminBulkImport from "@/pages/AdminBulkImport";
 import FacultyDashboard from "@/pages/FacultyDashboard";
 import FacultyScan from "@/pages/FacultyScan";
 import StudentDashboard from "@/pages/StudentDashboard";
@@ -42,6 +43,7 @@ function App() {
             <Route path="/admin/students" element={<Protected roles={["admin"]}><AdminStudents /></Protected>} />
             <Route path="/admin/cameras" element={<Protected roles={["admin"]}><AdminCameras /></Protected>} />
             <Route path="/admin/timetable" element={<Protected roles={["admin"]}><AdminTimetable /></Protected>} />
+            <Route path="/admin/bulk-import" element={<Protected roles={["admin"]}><AdminBulkImport /></Protected>} />
 
             <Route path="/faculty" element={<Protected roles={["faculty", "admin"]}><FacultyDashboard /></Protected>} />
             <Route path="/faculty/scan/:sessionId" element={<Protected roles={["faculty", "admin"]}><FacultyScan /></Protected>} />

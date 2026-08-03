@@ -1,0 +1,44 @@
+{
+  "summary": "Iteration 2 testing complete. Backend: 24/24 pytest passed (16 regression from iter1 + 8 new). New tests cover: (a) RTSP snapshot returns 502/504 within ~15s for fake camera, 404 for invalid id, 401 unauth; (b) Bulk import happy path (1 ok + face_images written + login works + embeddings-only sets pending=False) plus 3 error paths (only 2 imgs / unknown dept / duplicate email); (c) Faculty & Student get 403 on bulk-import; (d) Low-attendance alert crossing behaviour: 4 sessions all present -> no alerts, 5th A absent (80%) -> no alert, 6th A absent (66.7%) -> alert row created for A only, admin/alerts admin-only. Frontend: Admin sidebar shows 'Bulk import' link. /admin/bulk-import loads with disabled Import roster button; enables after CSV+ZIP selection; clicking fires POST /api/students/bulk-import that returns 200. Faculty scan page with camera_id shows green 'Live RTSP scan' button — clicking triggers 2 snapshot fetches, live-error banner appears within ~9s, live-stop halts polling.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "GET /api/cameras/{id}/snapshot", "issue": "ingress/Cloudflare returns 504 with an HTML error page (Retry-After: 120) before backend's own 502/504 JSON detail can reach the client on some invocations. Backend logic (wait_for=10s) is correct; the response body may be HTML instead of {'detail': ...} JSON. Not a bug per se, but the frontend's error banner will contain raw HTML unless it handles non-JSON errors."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "FacultyScan live-error banner", "issue": "When snapshot returns non-JSON (Cloudflare HTML 504), banner shows escaped HTML like 'RTSP: <!DOCTYPE html> <!--[if lt IE 7]>...'. Should detect non-JSON and show a friendlier message (e.g. 'RTSP stream unavailable / gateway timeout').", "selector": "[data-testid=\"live-error\"]", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_iteration2.py",
+    "/app/backend/tests/backend_test.py",
+    "/app/test_reports/pytest/all_results.xml",
+    "/app/test_reports/pytest/iter2_results.xml"
+  ],
+  "action_items": [
+    "Optional: In FacultyScan.jsx, parse snapshot error as JSON detail and fall back to a generic message when the body is HTML (ingress timeout page).",
+    "Optional: In bulk-import endpoint, additionally validate content-type or magic bytes of images inside the ZIP — currently only extension is checked, so any file renamed .jpg is accepted (kept out of scope, low risk)."
+  ],
+  "critical_code_review_comments": [
+    "server.py is now 1054 lines (up from 730). Consider splitting into routers/ (auth, people, attendance, cctv, alerts) modules.",
+    "check_and_send_low_attendance_alerts iterates all students*sessions in O(n*m). Fine for a division (<200 students, <100 sessions), but should be paginated/optimised for scale.",
+    "_send_email swallows all exceptions and still inserts an alert row with sent=false. Good for auditability, but there is no retry/backoff or dedup — a repeated lock/unlock (impossible today because lock is idempotent) or a re-lock via manual DB edit would produce duplicate alert rows.",
+    "camera_snapshot uses subprocess.run inside asyncio.to_thread with an outer wait_for(10s) and inner subprocess timeout=8s — correct layering. But there is no size/rate limit on the returned JPEG; a large 4K frame could be several MB. Consider a size cap.",
+    "bulk_import_students accepts any ZIP entry regardless of size (memory-blows-up risk on multi-GB ZIPs). Should stream or enforce a max ZIP size.",
+    "Files written to disk from bulk-import use the same timestamp-second prefix and only idx to disambiguate — same as enroll-face, ok for MVP.",
+    "CORS_ORIGINS='*' with allow_credentials=True still contradictory (carried from iter1).",
+    "attendance_alerts collection has no unique index on (student_id, subject_id, session_id) — cannot easily prevent duplicates if the alert function is ever re-run."
+  ],
+  "updated_files": ["/app/backend/tests/test_iteration2.py (new)"],
+  "success_rate": {"backend": "100% (24/24)", "frontend": "100% (bulk-import + live-RTSP flows verified end-to-end)"},
+  "test_credentials": "Per /app/memory/test_credentials.md — admin/faculty/student all logged in successfully.",
+  "seed_data_creation": "Backend tests create TEST_/BULK*/LA* prefixed departments/divisions/subjects/students and clean them up inline. UI test created one student uitest99@t.demo via bulk-import and cleaned it up via API call at end of run.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Run: pytest /app/backend/tests/ -v (24 tests, ~22s, parallel via xdist). New tests live in test_iteration2.py. Bulk import uses backend extension check only — image content isn't validated, so any bytes work. Low-attendance alert tests seed 6 sessions and rely on asyncio.create_task in /lock; use time.sleep(1-2s) after lock before querying /admin/alerts. Snapshot endpoint: on this preview env, Cloudflare may return its own 504 HTML page before the backend's 502/504 JSON, so assert only status_code and 'not image/jpeg' — do not require JSON error body.",
+  "rca of the issue": "n/a — no functional bugs found. All requested features work end-to-end. Only cosmetic issue: live-error banner shows raw Cloudflare HTML 504 page text when ingress times out before backend."
+}

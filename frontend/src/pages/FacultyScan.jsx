@@ -6,9 +6,10 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Loader2, Upload, Lock, Scan, ArrowLeft, CheckCircle2, ScanFace } from "lucide-react";
+import { Loader2, Upload, Lock, Scan, ArrowLeft, CheckCircle2, ScanFace, Radio, StopCircle } from "lucide-react";
 import { toast } from "sonner";
 import { loadFaceModels, detectDescriptors, matchAgainstStudents } from "@/lib/faceapi";
+import { API } from "@/lib/api";
 
 export default function FacultyScan() {
   const { sessionId } = useParams();
@@ -21,8 +22,13 @@ export default function FacultyScan() {
   const [presentSet, setPresentSet] = useState(new Set());
   const [locking, setLocking] = useState(false);
   const [imageDims, setImageDims] = useState({ w: 0, h: 0 });
+  const [livePolling, setLivePolling] = useState(false);
+  const [liveError, setLiveError] = useState(null);
+  const [lastFrameAt, setLastFrameAt] = useState(null);
   const imgRef = useRef(null);
   const fileInput = useRef(null);
+  const pollTimer = useRef(null);
+  const busyRef = useRef(false);
 
   const load = async () => {
     const { data: sess } = await api.get(`/attendance/session/${sessionId}`);
@@ -43,10 +49,81 @@ export default function FacultyScan() {
   const onFile = async (e) => {
     const f = e.target.files?.[0];
     if (!f) return;
+    stopLive();
     const url = URL.createObjectURL(f);
     setPreviewUrl(url);
     setDetections([]);
   };
+
+  // --- Live RTSP polling ---
+  const fetchAndScanFrame = async () => {
+    if (busyRef.current || !session?.camera_id) return;
+    busyRef.current = true;
+    try {
+      const url = `${API}/cameras/${session.camera_id}/snapshot?t=${Date.now()}`;
+      const token = localStorage.getItem("attendify_token");
+      const resp = await fetch(url, {
+        credentials: "include",
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
+      if (!resp.ok) {
+        const txt = await resp.text().catch(() => "");
+        throw new Error(txt || `HTTP ${resp.status}`);
+      }
+      const blob = await resp.blob();
+      const objectUrl = URL.createObjectURL(blob);
+      const img = new Image();
+      img.src = objectUrl;
+      await new Promise((res, rej) => { img.onload = res; img.onerror = rej; });
+      setPreviewUrl(objectUrl);
+      setImageDims({ w: img.naturalWidth, h: img.naturalHeight });
+      setLastFrameAt(new Date());
+      setLiveError(null);
+      // Detect + match on this frame
+      const dets = await detectDescriptors(img);
+      const enrolled = students.filter((s) => (s.face_descriptors || []).length > 0);
+      if (dets.length && enrolled.length) {
+        const matches = matchAgainstStudents(dets, enrolled, 0.55);
+        setDetections(matches);
+        const matched = matches.filter((m) => m.studentId);
+        if (matched.length) {
+          await api.post(`/attendance/${sessionId}/scan-results`,
+            matched.map((m) => ({ student_id: m.studentId, confidence: m.confidence }))
+          );
+          setPresentSet((prev) => {
+            const s = new Set(prev);
+            matched.forEach((m) => s.add(m.studentId));
+            return s;
+          });
+        }
+      } else {
+        setDetections(dets.map((d) => ({ studentId: null, confidence: 0, box: d.box })));
+      }
+    } catch (e) {
+      const msg = e?.message?.replace(/^\{.*"detail":"?/, "").replace(/"?\}$/, "") || "RTSP unreachable";
+      setLiveError(msg.slice(0, 140));
+    } finally {
+      busyRef.current = false;
+    }
+  };
+
+  const startLive = async () => {
+    if (!session?.camera_id) return toast.error("No camera set on this session");
+    if (isLocked) return;
+    await loadFaceModels().catch(() => {});
+    setLivePolling(true);
+    setLiveError(null);
+    fetchAndScanFrame();
+    pollTimer.current = setInterval(fetchAndScanFrame, 3000);
+  };
+
+  const stopLive = () => {
+    if (pollTimer.current) clearInterval(pollTimer.current);
+    pollTimer.current = null;
+    setLivePolling(false);
+  };
+
+  useEffect(() => () => stopLive(), []);
 
   const runScan = async () => {
     if (!imgRef.current) return toast.error("Upload a snapshot first");
@@ -119,6 +196,7 @@ export default function FacultyScan() {
   if (!session) return <Shell role="faculty" title="Loading…"><div /></Shell>;
 
   const isLocked = session.status === "locked";
+  const hasCamera = !!session.camera_id;
   const scale = imgRef.current ? imgRef.current.clientWidth / (imageDims.w || 1) : 1;
 
   return (
@@ -137,6 +215,11 @@ export default function FacultyScan() {
         <Card className="card-elev p-4 lg:col-span-3">
           <div className="text-xs uppercase tracking-[0.16em] text-muted-foreground mb-3 flex items-center gap-2">
             <ScanFace className="w-3.5 h-3.5 text-primary" /> Snapshot from CCTV
+            {livePolling && (
+              <span className="ml-auto inline-flex items-center gap-1.5 text-[10px] font-mono text-emerald-600">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" /> LIVE · every 3s
+              </span>
+            )}
           </div>
           <div className="relative rounded-md overflow-hidden border border-primary/30 bg-black min-h-[280px] grid place-items-center">
             {previewUrl ? (
@@ -176,17 +259,31 @@ export default function FacultyScan() {
           </div>
           <div className="flex flex-wrap gap-2 mt-4">
             <input ref={fileInput} type="file" accept="image/*" hidden onChange={onFile} data-testid="scan-file-input" />
-            <Button onClick={() => fileInput.current.click()} variant="outline" className="rounded-full" disabled={isLocked} data-testid="scan-upload">
+            <Button onClick={() => fileInput.current.click()} variant="outline" className="rounded-full" disabled={isLocked || livePolling} data-testid="scan-upload">
               <Upload className="w-4 h-4 mr-1" /> Upload snapshot
             </Button>
-            <Button onClick={runScan} disabled={!previewUrl || scanning || isLocked} className="rounded-full" data-testid="scan-run">
+            <Button onClick={runScan} disabled={!previewUrl || scanning || isLocked || livePolling} className="rounded-full" data-testid="scan-run">
               {scanning ? <Loader2 className="w-4 h-4 mr-1 animate-spin" /> : <Scan className="w-4 h-4 mr-1" />}
               Run face scan
             </Button>
+            {livePolling ? (
+              <Button onClick={stopLive} variant="destructive" className="rounded-full" data-testid="live-stop">
+                <StopCircle className="w-4 h-4 mr-1" /> Stop live
+              </Button>
+            ) : (
+              <Button onClick={startLive} disabled={!hasCamera || isLocked} className="rounded-full bg-emerald-600 hover:bg-emerald-700 text-white" data-testid="live-start">
+                <Radio className="w-4 h-4 mr-1" /> Live RTSP scan
+              </Button>
+            )}
             <div className="text-xs text-muted-foreground self-center ml-auto font-mono">
-              {students.filter((s) => (s.face_descriptors || []).length).length} enrolled in division
+              {students.filter((s) => (s.face_descriptors || []).length).length} enrolled · {lastFrameAt ? `frame @ ${lastFrameAt.toLocaleTimeString()}` : "no frame yet"}
             </div>
           </div>
+          {liveError && (
+            <div className="mt-3 text-xs px-3 py-2 rounded-md bg-red-50 text-red-700 border border-red-200 font-mono" data-testid="live-error">
+              RTSP: {liveError}
+            </div>
+          )}
         </Card>
 
         {/* Verify roster */}
