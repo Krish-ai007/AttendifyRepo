@@ -1,0 +1,146 @@
+{
+  "brand": {
+    "name": "Attendify by Pixelin",
+    "vibe": "Elite Precision & Trust. Clean, tech-forward, authoritative yet accessible.",
+    "archetype": "SWISS & HIGH-CONTRAST (Tech Blue Adaptation)"
+  },
+  "theme": {
+    "primary_mode": "light",
+    "support_dark_mode": true
+  },
+  "typography": {
+    "instructions": "Use specific font pairings to create a distinct tech-dashboard feel instead of generic Inter.",
+    "fonts": {
+      "headings": {
+        "family": "Outfit",
+        "weights": ["300", "500", "700"],
+        "usage": "Use tight tracking (tracking-tight) for all headers above 24px."
+      },
+      "body": {
+        "family": "IBM Plex Sans",
+        "weights": ["400", "500"],
+        "usage": "Clear legibility for dense dashboard tables and metrics."
+      },
+      "mono": {
+        "family": "JetBrains Mono",
+        "usage": "For camera IPs, confidence scores, technical logs, student IDs."
+      }
+    },
+    "hierarchy": {
+      "h1": "text-4xl sm:text-5xl font-bold tracking-tight text-foreground",
+      "h2": "text-2xl sm:text-3xl font-medium tracking-tight",
+      "h3": "text-xl font-medium",
+      "body": "text-sm md:text-base leading-relaxed text-muted-foreground",
+      "labels": "text-xs font-semibold uppercase tracking-[0.2em] text-muted-foreground"
+    }
+  },
+  "colors": {
+    "instructions": "Avoid generic default blue. Use rich deep cobalt for structure and electric blue for kinetic triggers. Maintain strict WCAG/APCA contrast ratios.",
+    "palette": {
+      "background_light": "#F8FAFC",
+      "surface_light": "#FFFFFF",
+      "background_dark": "#0A0F1C",
+      "surface_dark": "#111827",
+      "primary": {
+        "DEFAULT": "#0055FF",
+        "hover": "#0044CC",
+        "foreground": "#FFFFFF"
+      },
+      "secondary": {
+        "DEFAULT": "#0F4C81",
+        "foreground": "#FFFFFF"
+      },
+      "status": {
+        "success": "#10B981",
+        "warning": "#F59E0B",
+        "error": "#EF4444"
+      },
+      "border": {
+        "light": "#E2E8F0",
+        "dark": "#1F2937"
+      }
+    },
+    "tailwind_vars_to_update": {
+      "light": {
+        "--background": "210 40% 98%",
+        "--foreground": "222.2 84% 4.9%",
+        "--card": "0 0% 100%",
+        "--card-foreground": "222.2 84% 4.9%",
+        "--popover": "0 0% 100%",
+        "--popover-foreground": "222.2 84% 4.9%",
+        "--primary": "220 100% 50%",
+        "--primary-foreground": "210 40% 98%",
+        "--secondary": "208 79% 28%",
+        "--secondary-foreground": "210 40% 98%",
+        "--muted": "210 40% 96.1%",
+        "--muted-foreground": "215.4 16.3% 46.9%",
+        "--accent": "210 40% 96.1%",
+        "--accent-foreground": "222.2 47.4% 11.2%",
+        "--destructive": "0 84.2% 60.2%",
+        "--destructive-foreground": "210 40% 98%",
+        "--border": "214.3 31.8% 91.4%",
+        "--input": "214.3 31.8% 91.4%",
+        "--ring": "220 100% 50%"
+      }
+    }
+  },
+  "layouts": {
+    "grids": {
+      "mode": "High Density Grid (Mode B)",
+      "dashboard_structure": "grid-cols-1 md:grid-cols-3 lg:grid-cols-4 lg:grid-rows-[auto_1fr] gap-6 p-6 md:p-8",
+      "main_panel": "col-span-1 md:col-span-2 lg:col-span-3",
+      "side_panel": "col-span-1 border-l border-border pl-6"
+    },
+    "surfaces": {
+      "cards": "bg-card border border-border/60 shadow-sm rounded-lg hover:shadow-md transition-shadow duration-200",
+      "glass": "backdrop-blur-xl bg-background/80 border-b border-border/40 z-50",
+      "video_feed": "relative overflow-hidden rounded-md border border-primary/20 bg-black"
+    },
+    "spacing": "Use p-6 or p-8 inside cards to avoid text collision with borders."
+  },
+  "components": {
+    "buttons": "Pill-shaped or slightly rounded (rounded-md) with sharp text contrast. Hover state must translate-y-[-1px] and increase shadow.",
+    "tables": "Dense rows, 1px bottom border. Hover state should tint the row extremely subtly (bg-muted/50).",
+    "inputs": "Shadcn default with focus:ring-2 focus:ring-primary/40.",
+    "face_scanner_overlay": {
+      "description": "Live view must have bounding boxes over faces. Use framer-motion to create a sweeping vertical or horizontal scanner line over the placeholder video stream.",
+      "bounding_box": "border-2 border-green-500 rounded-sm absolute"
+    }
+  },
+  "motion": {
+    "interactions": "Hover states on all interactive elements. Buttons scale slightly (scale-[1.02]).",
+    "page_transitions": "Fade in with a slight upward translation using framer-motion (y: 10 -> 0, opacity: 0 -> 1).",
+    "scanning_effect": "A 2px high gradient line spanning the width of the video feed, animating up and down infinitely."
+  },
+  "icons_and_assets": {
+    "library": "lucide-react for functional icons (already installed). Use @phosphor-icons/react if thicker/duotone icons are needed for dashboard sidebars.",
+    "images": {
+      "cctv_camera": "https://images.unsplash.com/photo-1589935447067-5531094415d1?crop=entropy&cs=srgb&fm=jpg&ixid=M3w3NTY2Nzh8MHwxfHNlYXJjaHwxfHxtb2Rlcm4lMjBjY3R2JTIwY2FtZXJhfGVufDB8fHx8MTc4NTc3MDU2OHww&ixlib=rb-4.1.0&q=85",
+      "cctv_cluster": "https://images.unsplash.com/photo-1618482914248-29272d021005?crop=entropy&cs=srgb&fm=jpg&ixid=M3w3NTY2Nzh8MHwxfHNlYXJjaHwzfHxtb2Rlcm4lMjBjY3R2JTIwY2FtZXJhfGVufDB8fHx8MTc4NTc3MDU2OHww&ixlib=rb-4.1.0&q=85",
+      "students_class_1": "https://images.unsplash.com/photo-1524178232363-1fb2b075b655?crop=entropy&cs=srgb&fm=jpg&ixid=M3w3NDQ2MzR8MHwxfHNlYXJjaHwyfHx1bml2ZXJzaXR5JTIwc3R1ZGVudHMlMjBjbGFzc3xlbnwwfHx8fDE3ODU3NzA1Njh8MA&ixlib=rb-4.1.0&q=85",
+      "students_class_2": "https://images.unsplash.com/photo-1509062522246-3755977927d7?crop=entropy&cs=srgb&fm=jpg&ixid=M3w3NDQ2MzR8MHwxfHNlYXJjaHw0fHx1bml2ZXJzaXR5JTIwc3R1ZGVudHMlMjBjbGFzc3xlbnwwfHx8fDE3ODU3NzA1Njh8MA&ixlib=rb-4.1.0&q=85",
+      "student_profile": "https://images.unsplash.com/photo-1571260899304-425eee4c7efc?crop=entropy&cs=srgb&fm=jpg&ixid=M3w3NDQ2MzR8MHwxfHNlYXJjaHwxfHx1bml2ZXJzaXR5JTIwc3R1ZGVudHMlMjBjbGFzc3xlbnwwfHx8fDE3ODU3NzA1Njh8MA&ixlib=rb-4.1.0&q=85"
+    }
+  },
+  "accessibility": {
+    "testing": "All interactive and key informational elements MUST include a data-testid attribute in kebab-case representing their role (e.g., data-testid='login-faculty-button', data-testid='start-scan-button').",
+    "contrast": "Text over backgrounds must meet 4.5:1 ratio. No completely transparent backgrounds behind text elements (especially in headers/dropdowns)."
+  },
+  "instructions_to_main_agent": [
+    "Do not center-align the app container (.App { text-align: center; } is FORBIDDEN). Keep human natural reading flow (left-aligned).",
+    "Install and use 'lucide-react' for all iconography.",
+    "Install 'framer-motion' for scanner animations and page transitions.",
+    "Use Shadcn UI components for Tables, Select, Dropdowns, and Dialogs (Face Enrollment).",
+    "Ensure 'recharts' or Shadcn Charts are used for the Student Dashboard attendance % ring.",
+    "Construct at least 3 distinct views: 1) Split-screen Landing/Login. 2) Faculty Dashboard (Class select -> Start Scan -> Verify Table -> Lock). 3) Admin Dashboard (Entities overview, Face enrollment wizard).",
+    "For the Face Enrollment Wizard, use a stepper UI showing 3-5 snapshot capture steps.",
+    "For the Live Scan screen, overlap absolute positioned <div>s with borders (bounding boxes) over a static image or placeholder video of a classroom to simulate detection.",
+    "Never use 'Inter' for headings. Strictly use Outfit.",
+    "Use sonner for toast notifications."
+  ],
+  "universal_guidelines": {
+    "animations": "Every interaction needs micro-animations - hover states, transitions. DO NOT apply 'transition: all', use specific properties like 'transition-colors'.",
+    "spacing": "Use 2-3x more spacing than feels comfortable. Use Tailwind's generous padding (p-6, p-8) to prevent cramped designs.",
+    "depth": "Create depth through layered design elements with z-index hierarchy and subtle 1px borders rather than heavy drop shadows."
+  }
+}
