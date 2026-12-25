@@ -20,17 +20,21 @@ from typing import List, Optional, Literal, Dict, Any
 import bcrypt
 import jwt
 import httpx
-from face_engine import detect_faces, get_embedding
 from fastapi import FastAPI, APIRouter, HTTPException, Depends, Request, Response, UploadFile, File, Form
 from fastapi.responses import StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, EmailStr
 from motor.motor_asyncio import AsyncIOMotorClient
 from starlette.middleware.cors import CORSMiddleware
-import cv2
-import numpy as np
-import base64
-from fastapi import Depends
+
+# Face engine (YOLO + InsightFace) is heavy (PyTorch). Import it defensively so the
+# rest of the API (login, CRUD, attendance) still boots on small servers.
+try:
+    from face_engine import detect_faces, get_embedding
+    FACE_ENGINE_ERROR: Optional[str] = None
+except Exception as _e:  # noqa: BLE001
+    detect_faces = get_embedding = None  # type: ignore
+    FACE_ENGINE_ERROR = f"{type(_e).__name__}: {_e}"
 # ----------------------------------------------------------------------------
 # Setup
 # ----------------------------------------------------------------------------
@@ -60,6 +64,8 @@ api = APIRouter(prefix="/api")
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 logger = logging.getLogger("attendify")
+if FACE_ENGINE_ERROR:
+    logger.error(f"Face engine unavailable - /api/face/detect-embeddings disabled ({FACE_ENGINE_ERROR})")
 
 
 def now_utc() -> datetime:
@@ -316,6 +322,12 @@ async def login(body: LoginBody, response: Response):
     }
 
 
+@api.get("/health")
+async def health():
+    return {"status": "ok", "face_engine": FACE_ENGINE_ERROR is None,
+            "face_engine_error": FACE_ENGINE_ERROR}
+
+
 @api.post("/auth/logout")
 async def logout(response: Response):
     response.delete_cookie("access_token", path="/")
@@ -533,43 +545,48 @@ async def enroll_face(stu_id: str, body: FaceEnrollBody,
 
 @api.post("/face/detect-embeddings")
 async def face_detect_embeddings(payload: dict, user: dict = Depends(get_current_user)):
+    if FACE_ENGINE_ERROR or detect_faces is None or get_embedding is None:
+        raise HTTPException(
+            status_code=503,
+            detail="Face recognition engine is not available on this server.",
+        )
+
     data_url = payload.get("image", "")
+    if not data_url:
+        raise HTTPException(status_code=400, detail="Missing 'image'")
     try:
         _, encoded = data_url.split(",", 1)
     except ValueError:
         encoded = data_url
-        
-    img_bytes = base64.b64decode(encoded)
-
-    # --- DEBUG VISUALIZATION START ---
     try:
-        np_arr = np.frombuffer(img_bytes, np.uint8)
-        cv_img = cv2.imdecode(np_arr, cv2.IMREAD_COLOR)
-        if cv_img is not None:
-            cv2.imwrite("backend_received_image.jpg", cv_img)
-            print(f"SUCCESS: Image saved to disk! Resolution: {cv_img.shape}")
-        else:
-            print("ERROR: OpenCV could not construct an image from the bytes.")
+        img_bytes = base64.b64decode(encoded)
+    except Exception:
+        raise HTTPException(status_code=400, detail="Invalid base64 image")
+
+    def _run():
+        img, boxes = detect_faces(img_bytes)
+        out = []
+        for box in boxes:
+            x1, y1, x2, y2, score = box
+            emb = get_embedding(img, box)
+            if emb is None:
+                continue
+            out.append({
+                "box": {"x": float(x1), "y": float(y1),
+                        "width": float(x2 - x1), "height": float(y2 - y1)},
+                "score": float(score),
+                "descriptor": emb.tolist(),
+            })
+        return out
+
+    try:
+        # CPU-heavy: run in a worker thread so other requests are not blocked
+        detections = await asyncio.to_thread(_run)
     except Exception as e:
-        print(f"OPENCV ERROR: {e}")
-    # --- DEBUG VISUALIZATION END ---
+        logger.error(f"Face detection failed: {e}")
+        raise HTTPException(status_code=500, detail="Face detection failed")
 
-    img, boxes = detect_faces(img_bytes)
-    print(f"DETECTION RESULT: Found {len(boxes)} faces in the image.")
-
-    detections = []
-    for box in boxes:
-        x1, y1, x2, y2, score = box
-        emb = get_embedding(img, box)
-        if emb is None:
-            print("WARNING: Face detected, but embedding calculation failed.")
-            continue
-        detections.append({
-            "box": {"x": x1, "y": y1, "width": x2 - x1, "height": y2 - y1},
-            "score": float(score),
-            "descriptor": emb.tolist(),
-        })
-        
+    logger.info(f"Face detection: {len(detections)} face(s)")
     return {"detections": detections}
 
 
@@ -1088,7 +1105,7 @@ app.mount("/api/uploads", StaticFiles(directory=str(UPLOAD_DIR)), name="uploads"
 app.add_middleware(
     CORSMiddleware,
     allow_credentials=True,
-    allow_origins=os.environ.get("CORS_ORIGINS", "*").split(","),
+    allow_origins=[o.strip().rstrip("/") for o in os.environ.get("CORS_ORIGINS", "*").split(",") if o.strip()],
     allow_methods=["*"],
     allow_headers=["*"],
 )
