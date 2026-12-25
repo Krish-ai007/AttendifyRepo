@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useCallback } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import Shell from "@/components/Shell";
 import { api } from "@/lib/api";
@@ -30,7 +30,8 @@ export default function FacultyScan() {
   const pollTimer = useRef(null);
   const busyRef = useRef(false);
 
-  const load = async () => {
+  // Memoized load function using useCallback
+  const load = useCallback(async () => {
     const { data: sess } = await api.get(`/attendance/session/${sessionId}`);
     setSession(sess);
     const { data: stu } = await api.get("/students", {
@@ -38,9 +39,12 @@ export default function FacultyScan() {
     });
     setStudents(stu);
     setPresentSet(new Set((sess.present || []).map((p) => p.student_id)));
-  };
+  }, [sessionId]);
 
-  useEffect(() => { load(); }, [sessionId]);
+  // Updated useEffect including load in the dependencies
+  useEffect(() => { 
+    load(); 
+  }, [load]);
 
   useEffect(() => {
     loadFaceModels().catch((err) => console.warn("face-api models failed to load", err));
@@ -83,7 +87,7 @@ export default function FacultyScan() {
       const dets = await detectDescriptors(img);
       const enrolled = students.filter((s) => (s.face_descriptors || []).length > 0);
       if (dets.length && enrolled.length) {
-        const matches = matchAgainstStudents(dets, enrolled, 0.55);
+        const matches = matchAgainstStudents(dets, enrolled, 0.85);
         setDetections(matches);
         const matched = matches.filter((m) => m.studentId);
         if (matched.length) {
@@ -102,7 +106,8 @@ export default function FacultyScan() {
     } catch (e) {
       const msg = e?.message?.replace(/^\{.*"detail":"?/, "").replace(/"?\}$/, "") || "RTSP unreachable";
       setLiveError(msg.slice(0, 140));
-    } finally {
+    }
+    finally {
       busyRef.current = false;
     }
   };
@@ -142,7 +147,7 @@ export default function FacultyScan() {
         setDetections(dets.map((d) => ({ studentId: null, confidence: 0, box: d.box })));
         return;
       }
-      const matches = matchAgainstStudents(dets, enrolled, 0.55);
+      const matches = matchAgainstStudents(dets, enrolled, 0.45);
       setDetections(matches);
       const matched = matches.filter((m) => m.studentId);
       if (matched.length) {
@@ -154,7 +159,7 @@ export default function FacultyScan() {
         setPresentSet(newSet);
         toast.success(`Detected ${dets.length} faces · matched ${matched.length}`);
       } else {
-        toast.warning(`Detected ${dets.length} faces · 0 matches (threshold 0.55)`);
+        toast.warning(`Detected ${dets.length} faces · 0 matches (threshold 0.45)`);
       }
     } catch (e) {
       toast.error("Scan failed");

@@ -55,9 +55,34 @@ export default function FaceEnrollDialog({ open, onOpenChange, student, onDone }
 
   const capture = async () => {
     if (!modelReady || !videoRef.current) return;
+    
+    // Ensure the video element has loaded its metadata
+    if (videoRef.current.readyState < 2) {
+      toast.error("Camera is still initializing, please wait.");
+      return;
+    }
+
     setBusy(true);
     try {
+      // 1. Get the TRUE native dimensions of the webcam feed, NOT the CSS dimensions
+      const videoWidth = videoRef.current.videoWidth;
+      const videoHeight = videoRef.current.videoHeight;
+
+      // 2. Create the canvas matching the exact native dimensions
+      const canvas = document.createElement("canvas");
+      canvas.width = videoWidth;
+      canvas.height = videoHeight;
+      const ctx = canvas.getContext("2d");
+
+      // 3. Draw and extract
+      ctx.drawImage(videoRef.current, 0, 0, videoWidth, videoHeight);
+      
+      // Use standard quality (0.9) to prevent aggressive compression artifacting
+      const dataUrl = canvas.toDataURL("image/jpeg", 0.9);
+
+      // 4. Send to backend
       const dets = await detectDescriptors(videoRef.current);
+      
       if (dets.length === 0) {
         toast.error("No face detected — center your face in view.");
         return;
@@ -66,22 +91,18 @@ export default function FaceEnrollDialog({ open, onOpenChange, student, onDone }
         toast.error("Multiple faces detected — only the student should be visible.");
         return;
       }
+      
       const det = dets[0];
-      // grab image dataURL from current video frame
-      const canvas = document.createElement("canvas");
-      canvas.width = videoRef.current.videoWidth;
-      canvas.height = videoRef.current.videoHeight;
-      canvas.getContext("2d").drawImage(videoRef.current, 0, 0);
-      const dataUrl = canvas.toDataURL("image/jpeg", 0.85);
       setShots((s) => [...s, { descriptor: Array.from(det.descriptor), image: dataUrl }]);
       toast.success(`Captured ${shots.length + 1}/${TOTAL}`);
+      
     } catch (e) {
+      console.error(e);
       toast.error("Capture failed");
     } finally {
       setBusy(false);
     }
   };
-
   const save = async () => {
     if (shots.length < 3) return toast.error("Capture at least 3 shots");
     setSaving(true);

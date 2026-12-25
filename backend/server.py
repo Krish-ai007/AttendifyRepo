@@ -20,13 +20,17 @@ from typing import List, Optional, Literal, Dict, Any
 import bcrypt
 import jwt
 import httpx
+from face_engine import detect_faces, get_embedding
 from fastapi import FastAPI, APIRouter, HTTPException, Depends, Request, Response, UploadFile, File, Form
 from fastapi.responses import StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, EmailStr
 from motor.motor_asyncio import AsyncIOMotorClient
 from starlette.middleware.cors import CORSMiddleware
-
+import cv2
+import numpy as np
+import base64
+from fastapi import Depends
 # ----------------------------------------------------------------------------
 # Setup
 # ----------------------------------------------------------------------------
@@ -527,6 +531,48 @@ async def enroll_face(stu_id: str, body: FaceEnrollBody,
     return {"ok": True, "count": len(saved_paths), "images": saved_paths}
 
 
+@api.post("/face/detect-embeddings")
+async def face_detect_embeddings(payload: dict, user: dict = Depends(get_current_user)):
+    data_url = payload.get("image", "")
+    try:
+        _, encoded = data_url.split(",", 1)
+    except ValueError:
+        encoded = data_url
+        
+    img_bytes = base64.b64decode(encoded)
+
+    # --- DEBUG VISUALIZATION START ---
+    try:
+        np_arr = np.frombuffer(img_bytes, np.uint8)
+        cv_img = cv2.imdecode(np_arr, cv2.IMREAD_COLOR)
+        if cv_img is not None:
+            cv2.imwrite("backend_received_image.jpg", cv_img)
+            print(f"SUCCESS: Image saved to disk! Resolution: {cv_img.shape}")
+        else:
+            print("ERROR: OpenCV could not construct an image from the bytes.")
+    except Exception as e:
+        print(f"OPENCV ERROR: {e}")
+    # --- DEBUG VISUALIZATION END ---
+
+    img, boxes = detect_faces(img_bytes)
+    print(f"DETECTION RESULT: Found {len(boxes)} faces in the image.")
+
+    detections = []
+    for box in boxes:
+        x1, y1, x2, y2, score = box
+        emb = get_embedding(img, box)
+        if emb is None:
+            print("WARNING: Face detected, but embedding calculation failed.")
+            continue
+        detections.append({
+            "box": {"x": x1, "y": y1, "width": x2 - x1, "height": y2 - y1},
+            "score": float(score),
+            "descriptor": emb.tolist(),
+        })
+        
+    return {"detections": detections}
+
+
 # ----------------------------------------------------------------------------
 # Cameras
 # ----------------------------------------------------------------------------
@@ -737,7 +783,7 @@ def _grab_rtsp_frame(rtsp_url: str, timeout: int = 5) -> bytes:
     cmd = [
         "ffmpeg", "-hide_banner", "-loglevel", "error",
         "-rtsp_transport", "tcp",
-        "-stimeout", "3000000",  # 3s socket timeout (microseconds)
+        "-timeout", "3000000",  # 3s socket timeout (microseconds)
         "-y", "-i", rtsp_url,
         "-vframes", "1", "-q:v", "3",
         "-f", "image2", "pipe:1",

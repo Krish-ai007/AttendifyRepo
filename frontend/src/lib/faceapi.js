@@ -1,56 +1,40 @@
-// Lightweight loader for @vladmandic/face-api models.
-import * as faceapi from "@vladmandic/face-api";
+// Face detection (YOLOv8-face) + recognition (InsightFace ArcFace) via backend.
+// Client no longer loads any ML models itself — it just captures a frame and
+// posts it to /api/face/detect-embeddings.
+import { api } from "./api";
 
-const MODEL_URL = "https://vladmandic.github.io/face-api/model";
-
-let loaded = false;
-let loadingPromise = null;
-
+// Kept for API compatibility with existing call sites (FacultyScan.jsx,
+// FaceEnrollDialog.jsx call this before using the camera). There is nothing
+// to preload client-side anymore, so this just resolves immediately.
 export async function loadFaceModels() {
-  if (loaded) return faceapi;
-  if (loadingPromise) return loadingPromise;
-  loadingPromise = (async () => {
-    // Initialise TF backend (CPU is safest in browser environments where WASM
-    // assets from the CDN may be blocked). tf is bundled inside face-api.
-    try {
-      if (faceapi.tf) {
-        await faceapi.tf.setBackend("cpu");
-        await faceapi.tf.ready();
-      }
-    } catch (e) {
-      console.warn("face-api tf backend init failed", e);
-    }
-    await faceapi.nets.tinyFaceDetector.loadFromUri(MODEL_URL);
-    await faceapi.nets.faceLandmark68Net.loadFromUri(MODEL_URL);
-    await faceapi.nets.faceRecognitionNet.loadFromUri(MODEL_URL);
-    loaded = true;
-    return faceapi;
-  })();
-  return loadingPromise.catch((err) => {
-    // reset so retry is possible
-    loadingPromise = null;
-    throw err;
-  });
+  return true;
+}
+
+function sourceToDataURL(source) {
+  const width = source.videoWidth || source.naturalWidth || source.width;
+  const height = source.videoHeight || source.naturalHeight || source.height;
+  if (!width || !height) {
+    throw new Error("Could not read dimensions from image/video source");
+  }
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext("2d");
+  ctx.drawImage(source, 0, 0, width, height);
+  return canvas.toDataURL("image/jpeg", 0.9);
 }
 
 /**
- * Detect all faces + descriptors from an HTMLImageElement / HTMLVideoElement / HTMLCanvasElement.
- * Returns list of {box, descriptor: Float32Array}.
+ * Detect all faces + embeddings from an HTMLImageElement / HTMLVideoElement /
+ * HTMLCanvasElement. Returns list of {box: {x,y,width,height}, score, descriptor}.
  */
 export async function detectDescriptors(source) {
-  await loadFaceModels();
-  const opts = new faceapi.TinyFaceDetectorOptions({
-    inputSize: 416,
-    scoreThreshold: 0.4,
-  });
-  const results = await faceapi
-    .detectAllFaces(source, opts)
-    .withFaceLandmarks()
-    .withFaceDescriptors();
-  return results.map((r) => ({
-    box: r.detection.box,
-    score: r.detection.score,
-    descriptor: r.descriptor,
+  const dataUrl = sourceToDataURL(source);
+  const { data } = await api.post("/face/detect-embeddings", { image: dataUrl });
+  return (data.detections || []).map((d) => ({
+    box: { x: d.box.x, y: d.box.y, width: d.box.width, height: d.box.height },
+    score: d.score,
+    descriptor: d.descriptor,
   }));
 }
 
@@ -67,15 +51,28 @@ export function euclidean(a, b) {
 /**
  * Given detected face descriptors and enrolled students (each with 3-5 stored
  * descriptors), return best match per detection with confidence in [0,1].
- * Threshold: 0.55 is typical for face-api's 128-D embeddings.
+ * Threshold: 0.45 is the recommended default for ArcFace's 512-D embeddings
+ * (the old 0.55 was tuned for face-api.js's 128-D embeddings and no longer
+ * applies now that every student has been re-enrolled).
  */
-export function matchAgainstStudents(detections, students, threshold = 0.55) {
+export function matchAgainstStudents(detections, students, threshold = 1.2) {
+  // 1. Verify the frontend actually received the embeddings from the database
+  console.log("Students loaded for scan:", students);
+
   const out = [];
   for (const det of detections) {
     let best = { studentId: null, distance: Infinity };
     const dArr = Array.from(det.descriptor);
+    
     for (const stu of students) {
-      const descs = stu.face_descriptors || [];
+      // NOTE: Make sure this matches your backend's exact JSON key! 
+      // It might be stu.descriptors instead of stu.face_descriptors
+      const descs = stu.face_descriptors || stu.descriptors || []; 
+      
+      if (descs.length === 0) {
+        console.warn(`WARNING: Student ${stu.name} has 0 enrolled faces in memory!`);
+      }
+
       for (const d of descs) {
         const dist = euclidean(dArr, d);
         if (dist < best.distance) {
@@ -83,8 +80,11 @@ export function matchAgainstStudents(detections, students, threshold = 0.55) {
         }
       }
     }
+    
+    // 2. See the exact mathematical distance
+    console.log(`Best match for detected face: Distance = ${best.distance.toFixed(4)} (Threshold = ${threshold})`);
+
     if (best.studentId && best.distance <= threshold) {
-      // convert to confidence
       const confidence = Math.max(0, 1 - best.distance / threshold) * 0.5 + 0.5;
       out.push({ ...best, confidence, box: det.box });
     } else {

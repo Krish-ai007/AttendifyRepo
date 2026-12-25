@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useCallback } from "react";
 import { motion } from "framer-motion";
 import { Building2, Users, GraduationCap, BookOpen, Camera, CalendarCheck, ScanLine, TrendingUp } from "lucide-react";
 import Shell from "@/components/Shell";

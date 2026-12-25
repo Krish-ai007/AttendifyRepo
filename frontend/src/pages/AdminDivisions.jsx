@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState , useCallback } from "react";
 import Shell from "@/components/Shell";
 import { api } from "@/lib/api";
 import { Button } from "@/components/ui/button";
@@ -23,7 +23,10 @@ export default function AdminDivisions() {
     setItems(dv.data); setDepartments(dp.data);
     if (dp.data.length && !deptId) setDeptId(dp.data[0].id);
   };
-  useEffect(() => { load(); }, []);
+  useEffect(() => { 
+    load(); 
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const create = async (e) => {
     e.preventDefault();
