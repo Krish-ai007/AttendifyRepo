@@ -97,5 +97,3 @@ backend/uploads/
 frontend/build/
 
 backend/backend_received_image.jpg
-backend/models/
-backend/face_engine.py
